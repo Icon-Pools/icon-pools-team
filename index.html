@@ -167,6 +167,9 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
 .seg button{flex:1; border:0; background:none; padding:10px; border-radius:8px; font-weight:700; font-size:16px; color:var(--slate); min-height:44px}
 .seg button[aria-selected="true"]{background:var(--surface); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .tasksframe{display:block; width:100%; border:0; height:300px}
+/* buttons that stay in view at the bottom of a long pop-up */
+.sheet-foot{position:sticky; bottom:calc(-18px - env(safe-area-inset-bottom,0px)); background:var(--surface);
+  margin:0 -16px; padding:10px 16px calc(14px + env(safe-area-inset-bottom,0px)); border-top:1px solid var(--rule)}
 /* "new" dot on tabs with unread announcements */
 nav button.has-new::after{content:""; display:inline-block; width:8px; height:8px; border-radius:50%;
   background:var(--oxide); margin-left:5px; vertical-align:2px}

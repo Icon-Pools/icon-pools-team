@@ -51,7 +51,7 @@ function stillOn(tab){ return App.screen==="app" && App.tab==="construction" && 
 /* ---------- Construction sub-tab routing ---------- */
 function conTabs(){            // after Announcements, which every department has
   const t=[["schedule","Schedule"]];
-  if(isCrew(App.me)) t.push(["checkin","Check in"],["notes","Notes"]);
+  if(isCrew(App.me)) t.push(["checkin","Check in"],["tasks","Tasks"],["notes","Notes"]);
   if(isAdmin(App.me)) t.push(["hours","Hours"],["customer","Customer view"]);
   return t;
 }
@@ -59,6 +59,7 @@ function viewConstruction(){
   const s=App.subs.construction;
   if(s==="checkin") return viewCheckin();
   if(s==="notes") return viewNotes();
+  if(s==="tasks") return viewTasksTab();
   if(s==="hours") return viewHours();
 }
 let jobsCache=null;
@@ -138,12 +139,12 @@ function drawCheckin(st,jobs){
         toast("Checked in at "+j.name); drawCheckin(s,jobs);
       };
       // switching pools checks them out of the first one, so ask what they did there
-      if(o) askWork(o.job,"Switch to "+j.name,go); else withBusy(b,()=>go(null));
+      if(o) askWork(o.job,"Switch to "+j.name,go,o.job_id); else withBusy(b,()=>go(null));
     };
   });
   if($("outNow")) $("outNow").onclick=()=>askWork(o.job,"Check out",async work=>{
     const s=await rpc("time_check_out",{p_token:App.token, p_work:work}); toast("Checked out. Thanks!"); drawCheckin(s,jobs);
-  });
+  },o.job_id);
   if($("outAt")) $("outAt").onclick=()=>withBusy($("outAt"),async()=>{
     const v=$("leftAt").value; if(!v) return alert("Enter the time you left.");
     const work=$("leftWork").value.trim(); if(!workOk(work)) return $("leftWork").focus();
@@ -163,13 +164,36 @@ function drawPoolPane(jobId){
   const pane=$("poolPane"); if(!pane) return;
   if(App.poolTab==="notes"){ pane.innerHTML='<div id="jobNotes"></div>'; notesBlock($("jobNotes"),jobId,{compact:true}); return; }
   // the checklist is drawn by the Production Board page, so steps and days match the schedule
-  pane.innerHTML='<iframe class="tasksframe" title="Tasks" src="board.html?tasks='+encodeURIComponent(jobId)+'"></iframe>';
+  pane.innerHTML=tasksFrame(jobId);
+}
+function tasksFrame(jobId){
+  return '<iframe class="tasksframe" title="Tasks" src="board.html?tasks='+encodeURIComponent(jobId)+'"></iframe>';
+}
+// Construction > Tasks: any pool's list, for the office and for the crew when they aren't there
+async function viewTasksTab(){
+  setView('<select id="taskJob" class="pick" aria-label="Pool" style="width:100%;margin-bottom:12px"></select>'+
+    '<div class="card" id="taskPane">'+loading()+'</div>');
+  let jobs=[], st=null;
+  try{ [jobs,st]=await Promise.all([conJobs(), rpc("time_status",{p_token:App.token}).catch(()=>null)]); }
+  catch(e){ if(e.code!=="expired" && $("taskPane")) $("taskPane").innerHTML='<div class="notice err">'+esc(e.message)+'</div>'; return; }
+  if(!stillOn("tasks")) return;
+  if(!jobs.length){ $("taskPane").innerHTML='<p class="muted" style="margin:0">No pools on the schedule.</p>'; return; }
+  // start on the pool they're checked in to, else the last one looked at
+  const here=st && st.open ? st.open.job_id : null;
+  if(!jobs.some(j=>j.id===App.tasksJob)) App.tasksJob = here && jobs.some(j=>j.id===here) ? here : jobs[0].id;
+  const sel=$("taskJob");
+  sel.innerHTML=jobs.map(j=>'<option value="'+esc(j.id)+'">'+esc(j.name)+(j.id===here?' (checked in)':'')+'</option>').join("");
+  sel.value=App.tasksJob;
+  const show=()=>{ $("taskPane").innerHTML=tasksFrame(App.tasksJob); };
+  sel.onchange=()=>{ App.tasksJob=sel.value; show(); };
+  show();
 }
 window.addEventListener("message",e=>{
   if(e.origin!==location.origin || !e.data) return;
   if(typeof e.data.toast==="string") return toast(e.data.toast);
   if(typeof e.data.tasksHeight!=="number") return;
-  const f=document.querySelector(".tasksframe"); if(f) f.style.height=Math.max(120,e.data.tasksHeight+4)+"px";
+  const f=Array.from(document.querySelectorAll(".tasksframe")).find(x=>x.contentWindow===e.source);
+  if(f) f.style.height=Math.max(120,e.data.tasksHeight+4)+"px";
 });
 
 // "What did you do today?" before checking out of a pool (or switching away from it)
@@ -177,11 +201,12 @@ function workOk(w){
   if(w.length>=3) return true;
   alert("Add a short description of what you did today."); return false;
 }
-function askWork(job,label,go){
+function askWork(job,label,go,jobId){
   openSheet("Before you check out",
     '<label class="f">What did you do today at '+esc(job)+'?'+
     '<textarea id="wDone" rows="4" maxlength="2000" placeholder="e.g. Set coping on the deep end, cleaned up the site"></textarea></label>'+
-    '<div class="row" style="justify-content:flex-end"><button class="btn ghost" id="wCancel">Cancel</button>'+
+    (jobId?'<div class="f" style="margin-bottom:12px">Check off anything you finished'+tasksFrame(jobId)+'</div>':'')+
+    '<div class="row sheet-foot" style="justify-content:flex-end"><button class="btn ghost" id="wCancel">Cancel</button>'+
     '<button class="btn primary" id="wGo">'+esc(label)+'</button></div>');
   $("wCancel").onclick=closeSheet;
   const ta=$("wDone"); setTimeout(()=>ta.focus(),50);

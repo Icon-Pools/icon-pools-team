@@ -489,7 +489,11 @@ tr.nextslot td{background:var(--paper2, rgba(127,127,127,.07)); border-top:1px d
 .tasks main{padding:0; max-width:none}
 .tk-sec{margin-bottom:14px}
 .tk-h{font-size:15px; margin:0 0 6px; color:var(--slate); text-transform:uppercase; letter-spacing:.04em}
-.tk-add{display:flex; gap:8px; margin-bottom:6px}
+.tk-add{display:flex; gap:8px; margin-bottom:10px}
+.tk-addbtn{width:100%; min-height:48px; font-size:16px; margin-bottom:10px; border-style:dashed}
+.tk-empty{padding:12px 2px; color:var(--slate)}
+.tk-more{display:block; margin:6px 0 0}
+.tk .tk-h{margin-top:18px}
 .tk-add input{flex:1; min-width:0; padding:10px 12px; border:1px solid var(--rule); border-radius:var(--radius);
   background:var(--sunk); color:var(--ink); font-size:16px}
 .tk-add .btn{min-height:44px; padding:0 16px; font-size:15px}
@@ -4239,6 +4243,7 @@ async function tkLoad(){
   catch(e){ App.tk.err=e.message; }
   render();
 }
+const TK_WEEKS=3;           // steps further out than this stay behind "Show later steps"
 function viewTasks(){
   const v=el("div","tk");
   const job=App.staged.jobs.find(j=>j.id===TASKS_JOB);
@@ -4253,75 +4258,92 @@ function viewTasks(){
     App.tk.busy=false; render();
   };
 
-  // extra tasks
-  const ex=el("section","tk-sec");
-  ex.appendChild(el("h3","tk-h","Extra tasks"));
-  const add=el("form","tk-add");
-  const inp=el("input"); inp.placeholder="Add a task, e.g. pick up drain covers"; inp.maxLength=200;
-  inp.value=App.tk.draft||""; inp.oninput=()=>{ App.tk.draft=inp.value; };
-  const ab=el("button","btn primary","Add"); ab.type="submit";
-  add.appendChild(inp); add.appendChild(ab);
-  add.onsubmit=e=>{ e.preventDefault(); const t=inp.value.trim(); if(!t) return inp.focus();
-    App.tk.draft=""; save("extra_add",{p_job_id:TASKS_JOB,p_title:t},"Task added"); };
-  ex.appendChild(add);
-  const extras=App.tk.data.extras||[];
-  if(!extras.length) ex.appendChild(el("p","note","No extra tasks."));
-  const ul=el("ul","tk-list");
-  extras.slice().sort((a,b)=>(!!a.done_at-!!b.done_at)).forEach(t=>{
-    const li=el("li","tk-item"+(t.done_at?" done":""));
-    const lab=el("label","tk-check");
-    const cb=el("input"); cb.type="checkbox"; cb.checked=!!t.done_at;
-    cb.onchange=()=>save("extra_set",{p_id:t.id,p_done:cb.checked},cb.checked?"Done":"Unchecked");
-    lab.appendChild(cb);
-    const txt=el("span","tk-txt"); txt.appendChild(el("span","tk-name",t.title));
-    txt.appendChild(el("span","tk-sub", t.done_at?"Done by "+tkStamp(t.done_by,t.done_at):"Added by "+tkStamp(t.added_by,t.added_at)));
-    lab.appendChild(txt); li.appendChild(lab);
-    const rm=el("button","tk-x","×"); rm.title="Remove"; rm.setAttribute("aria-label","Remove "+t.title);
-    rm.onclick=()=>{ if(confirm("Remove \""+t.title+"\"?")) save("extra_remove",{p_id:t.id},"Task removed"); };
-    li.appendChild(rm); ul.appendChild(li);
-  });
-  ex.appendChild(ul);
+  // + Add task, at the top
+  if(App.tk.adding){
+    const add=el("form","tk-add");
+    const inp=el("input"); inp.placeholder="e.g. Pick up drain covers"; inp.maxLength=200;
+    inp.value=App.tk.draft||""; inp.oninput=()=>{ App.tk.draft=inp.value; };
+    const ab=el("button","btn primary","Add"); ab.type="submit";
+    const cx=el("button","btn ghost","Cancel"); cx.type="button";
+    cx.onclick=()=>{ App.tk.adding=false; App.tk.draft=""; render(); };
+    add.appendChild(inp); add.appendChild(ab); add.appendChild(cx);
+    add.onsubmit=e=>{ e.preventDefault(); const t=inp.value.trim(); if(!t) return inp.focus();
+      App.tk.adding=false; App.tk.draft=""; save("extra_add",{p_job_id:TASKS_JOB,p_title:t},"Task added"); };
+    v.appendChild(add);
+    setTimeout(()=>inp.focus(),0);
+  }else{
+    const ab=el("button","btn tk-addbtn","+ Add task");
+    ab.onclick=()=>{ App.tk.adding=true; render(); };
+    v.appendChild(ab);
+  }
 
-  // the pool's steps, in order
-  const st=el("section","tk-sec");
-  st.appendChild(el("h3","tk-h","Steps"));
-  const rows=App.sched.rows.filter(r=>r.jobId===job.id && r.cat!=="WAIT" && r.cat!=="HOLD");
-  const ol=el("ul","tk-list");
-  let nextMarked=false;
-  rows.forEach(r=>{
+  // build one list: to do (added tasks, then steps in order), then done
+  const today=todayStr(), horizon=addD(today,TK_WEEKS*7);
+  const todo=[], later=[], done=[];
+  (App.tk.data.extras||[]).forEach(t=>{
+    const item={name:t.title, extra:true, id:t.id, who:t.done_by, at:t.done_at, added:t.added_by};
+    (t.done_at?done:todo).push(item);
+  });
+  App.sched.rows.filter(r=>r.jobId===job.id && r.cat!=="WAIT" && r.cat!=="HOLD").forEach(r=>{
     const c=checks[r.task];
-    const onSchedDone=r.cat==="DONE";
-    const viaThrough=onSchedDone && (job.doneSteps||[]).indexOf(r.task)<0 && !!job.completedThrough;
-    const isDone=c?c.done:onSchedDone;
-    const waiting=c && c.done!==onSchedDone;          // checked here, schedule not updated yet
+    const isDone=c?c.done:r.cat==="DONE";
+    const item={name:r.task, step:true, locked:!c && r.cat==="DONE" && (job.doneSteps||[]).indexOf(r.task)<0 && !!job.completedThrough};
+    if(isDone){ item.who=c&&c.done?c.by:null; item.at=c&&c.done?c.at:null; done.push(item); }
+    else if(r.start && diffD(r.start,horizon)>0) later.push(item);
+    else todo.push(item);
+  });
+  done.sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")));
+
+  const row=(it,isDone)=>{
     const li=el("li","tk-item"+(isDone?" done":""));
-    if(!isDone && !nextMarked){ li.classList.add("next"); nextMarked=true; }
     const lab=el("label","tk-check");
-    const cb=el("input"); cb.type="checkbox"; cb.checked=isDone; cb.disabled=viaThrough && !c;
+    const cb=el("input"); cb.type="checkbox"; cb.checked=isDone; cb.disabled=!!it.locked;
     cb.onchange=()=>{
-      if(!cb.checked && !confirm("Uncheck "+r.task+"? It goes back on the schedule once the office approves.")){ cb.checked=true; return; }
-      save("step_check",{p_job_id:TASKS_JOB,p_task:r.task,p_done:cb.checked},
-        cb.checked?"Checked off. The office will update the schedule.":"Unchecked");
+      if(!cb.checked && !confirm("Uncheck \""+it.name+"\"?")){ cb.checked=true; return; }
+      if(it.extra) save("extra_set",{p_id:it.id,p_done:cb.checked},cb.checked?"Done":"Unchecked");
+      else save("step_check",{p_job_id:TASKS_JOB,p_task:it.name,p_done:cb.checked},cb.checked?"Checked off":"Unchecked");
     };
     lab.appendChild(cb);
-    const txt=el("span","tk-txt");
-    txt.appendChild(el("span","tk-name",r.task));
-    let sub;
-    if(c) sub=(c.done?"Checked by ":"Unchecked by ")+tkStamp(c.by,c.at)+(waiting?" · office will update the schedule":"");
-    else if(onSchedDone) sub="Done";
-    else if(r.start) sub=tkWhen(r.start)+(r.dur>1?" · "+(Math.round(r.dur*10)/10)+" days":r.dur<1&&r.dur>0?" · half day":"");
-    else sub="Not scheduled yet";
-    txt.appendChild(el("span","tk-sub",sub));
-    lab.appendChild(txt); li.appendChild(lab); ol.appendChild(li);
-  });
-  st.appendChild(ol);
-  const hb=el("button","btn sm ghost","History");
+    const txt=el("span","tk-txt"); txt.appendChild(el("span","tk-name",it.name));
+    if(isDone && it.who) txt.appendChild(el("span","tk-sub",tkStamp(it.who,it.at)));
+    else if(!isDone && it.extra) txt.appendChild(el("span","tk-sub","Added by "+(it.added||"someone")));
+    lab.appendChild(txt); li.appendChild(lab);
+    if(it.extra && !isDone){
+      const rm=el("button","tk-x","\u00d7"); rm.setAttribute("aria-label","Remove "+it.name);
+      rm.onclick=()=>{ if(confirm("Remove \""+it.name+"\"?")) save("extra_remove",{p_id:it.id},"Task removed"); };
+      li.appendChild(rm);
+    }
+    return li;
+  };
+  const ul=el("ul","tk-list");
+  todo.forEach((it,i)=>{ const li=row(it,false); if(i===todo.findIndex(x=>x.step)) li.classList.add("next"); ul.appendChild(li); });
+  if(!todo.length) ul.appendChild(el("li","tk-empty","Nothing to do in the next "+TK_WEEKS+" weeks."));
+  if(App.tk.showLater) later.forEach(it=>ul.appendChild(row(it,false)));
+  v.appendChild(ul);
+  if(later.length){
+    const lb=el("button","btn sm ghost tk-more",App.tk.showLater?"Hide later steps":"Show later steps ("+later.length+")");
+    lb.onclick=()=>{ App.tk.showLater=!App.tk.showLater; render(); };
+    v.appendChild(lb);
+  }
+  if(done.length){
+    v.appendChild(el("h3","tk-h","Done"));
+    const dl=el("ul","tk-list");
+    const shown=App.tk.showAllDone?done:done.slice(0,8);
+    shown.forEach(it=>dl.appendChild(row(it,true)));
+    v.appendChild(dl);
+    if(done.length>shown.length || App.tk.showAllDone){
+      const mb=el("button","btn sm ghost tk-more",App.tk.showAllDone?"Show fewer":"Show all "+done.length+" done");
+      mb.onclick=()=>{ App.tk.showAllDone=!App.tk.showAllDone; render(); };
+      v.appendChild(mb);
+    }
+  }
+  const hb=el("button","btn sm ghost tk-more","History");
   hb.onclick=async()=>{
     let h; try{ h=await BoardDB.rpc("tasks_history",{p_job_id:TASKS_JOB}); }catch(e){ return alert(e.message); }
     const word={checked:"Checked off",unchecked:"Unchecked",added:"Added",removed:"Removed"};
     alert(h.length?h.slice(0,40).map(x=>tkStamp(x.by,x.at)+": "+(word[x.action]||x.action)+" "+x.what).join("\n"):"Nothing yet.");
   };
-  v.appendChild(ex); v.appendChild(st); v.appendChild(hb);
+  v.appendChild(hb);
   setTimeout(tkPost,0);
   return v;
 }

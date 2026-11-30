@@ -162,6 +162,11 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
 .tbl .n{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
 .tbl .dayrow td{font-weight:700; background:var(--sunk)}
 .work{white-space:pre-wrap; margin-top:2px}
+/* Tasks / Notes tabs on the Check in screen */
+.seg{display:flex; background:var(--sunk); border:1px solid var(--rule); border-radius:10px; padding:3px; margin:2px 0 12px}
+.seg button{flex:1; border:0; background:none; padding:10px; border-radius:8px; font-weight:700; font-size:16px; color:var(--slate); min-height:44px}
+.seg button[aria-selected="true"]{background:var(--surface); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tasksframe{display:block; width:100%; border:0; height:300px}
 /* "new" dot on tabs with unread announcements */
 nav button.has-new::after{content:""; display:inline-block; width:8px; height:8px; border-radius:50%;
   background:var(--oxide); margin-left:5px; vertical-align:2px}

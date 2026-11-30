@@ -100,8 +100,12 @@ function drawCheckin(st,jobs){
       h+='<button class="btn primary block big-btn" id="outNow" style="margin-top:12px">Check out</button>';
     }
     h+='</div>';
-    // this pool's notes, right under where they're checked in, so the crew sees them on arrival
-    h+='<div class="card"><h3>Notes for '+esc(o.job)+'</h3><div id="jobNotes">'+loading()+'</div></div>';
+    // this pool's tasks and notes, right under where they're checked in
+    h+='<div class="card pool-card"><h3>'+esc(o.job)+'</h3>'+
+       '<div class="seg" role="tablist">'+
+         '<button role="tab" data-pt="tasks" aria-selected="'+(App.poolTab!=="notes")+'">Tasks</button>'+
+         '<button role="tab" data-pt="notes" aria-selected="'+(App.poolTab==="notes")+'">Notes</button></div>'+
+       '<div id="poolPane"></div></div>';
   }
   h+='<div class="card"><h3>'+(o?"Switch to another pool":"Which pool are you at?")+'</h3>';
   if(o) h+='<p class="muted small" style="margin:0 0 8px">Checks you out of '+esc(o.job)+' and into the new pool.</p>';
@@ -145,8 +149,28 @@ function drawCheckin(st,jobs){
     const work=$("leftWork").value.trim(); if(!workOk(work)) return $("leftWork").focus();
     const s=await rpc("time_check_out",{p_token:App.token, p_at:fromInput(v), p_work:work}); toast("Checked out."); drawCheckin(s,jobs);
   });
-  if(o) notesBlock($("jobNotes"),o.job_id,{compact:true});
+  if(o){
+    host.querySelectorAll("[data-pt]").forEach(b=>{ b.onclick=()=>{
+      App.poolTab=b.dataset.pt;
+      host.querySelectorAll("[data-pt]").forEach(x=>x.setAttribute("aria-selected",String(x===b)));
+      drawPoolPane(o.job_id);
+    }; });
+    drawPoolPane(o.job_id);
+  }
 }
+// the Tasks / Notes tabs on the Check in screen
+function drawPoolPane(jobId){
+  const pane=$("poolPane"); if(!pane) return;
+  if(App.poolTab==="notes"){ pane.innerHTML='<div id="jobNotes"></div>'; notesBlock($("jobNotes"),jobId,{compact:true}); return; }
+  // the checklist is drawn by the Production Board page, so steps and days match the schedule
+  pane.innerHTML='<iframe class="tasksframe" title="Tasks" src="board.html?tasks='+encodeURIComponent(jobId)+'"></iframe>';
+}
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin || !e.data) return;
+  if(typeof e.data.toast==="string") return toast(e.data.toast);
+  if(typeof e.data.tasksHeight!=="number") return;
+  const f=document.querySelector(".tasksframe"); if(f) f.style.height=Math.max(120,e.data.tasksHeight+4)+"px";
+});
 
 // "What did you do today?" before checking out of a pool (or switching away from it)
 function workOk(w){

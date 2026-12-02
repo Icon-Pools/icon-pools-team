@@ -313,7 +313,9 @@ async function viewHours(){
       '<button class="btn sm" id="wNext" aria-label="Next week">&rsaquo;</button>'+
       '<button class="btn ghost sm" id="wNow">This week</button><span class="grow"></span>'+
       '<button class="btn sm" id="hAdd">+ Add hours</button>'+
-      '<button class="btn primary sm" id="hCsv">Download spreadsheet</button></div>'+
+      '<button class="btn sm" id="hPrint">Print sheet</button>'+
+      '<button class="btn sm" id="hCsv">Download spreadsheet</button>'+
+      (isOwner(App.me)?'<button class="btn primary sm" id="hCost">Import to job costing</button>':'')+'</div>'+
     '<div id="hrs">'+loading()+'</div>');
   const shift=n=>{ const d=new Date(App.hoursFrom); d.setDate(d.getDate()+n); App.hoursFrom=d; viewHours(); };
   $("wPrev").onclick=()=>shift(-7); $("wNext").onclick=()=>shift(7);
@@ -324,6 +326,8 @@ async function viewHours(){
   if(!stillOn("hours")) return;
   $("hAdd").onclick=()=>addHours(rep.people);
   $("hCsv").onclick=()=>downloadHours(rep.entries,from,last);
+  $("hPrint").onclick=()=>printHours(rep.entries,from);           // costing.js
+  if($("hCost")) $("hCost").onclick=viewCosting;                  // costing.js, Owners only
   drawHours(rep);
 }
 function entryHours(t){ return t.voided?0:hoursBetween(t.check_in,t.check_out); }
@@ -395,7 +399,7 @@ async function fixEntry(t){
 async function loadEntryHistory(t){
   let hist;
   try{ hist=await rpc("time_history",{p_token:App.token, p_id:t.id}); }catch(e){ return; }
-  const word={check_in:"Checked in",check_out:"Checked out",check_out_by_hand:"Typed their leave time",
+  const word={cost_task:"Job costing",check_in:"Checked in",check_out:"Checked out",check_out_by_hand:"Typed their leave time",
               fixed:"Fixed",added:"Added by hand",voided:"Removed",office_out:"Checked out by office"};
   const span=x=>x?(tWhen(x.check_in)+" – "+(x.check_out?tWhen(x.check_out):"open")):"";
   if($("fHist")) $("fHist").innerHTML='<ol class="hist">'+hist.map(x=>

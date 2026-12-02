@@ -162,6 +162,19 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
 .tbl .n{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
 .tbl .dayrow td{font-weight:700; background:var(--sunk)}
 .work{white-space:pre-wrap; margin-top:2px}
+/* Import to job costing */
+.cday{font-size:15px; margin:16px 0 6px}
+.clist{padding:4px 14px}
+.crow{padding:12px 0; border-top:1px solid var(--rule2)}
+.crow:first-child{border-top:0}
+.chead{display:flex; flex-wrap:wrap; gap:4px; align-items:baseline}
+.chrs{margin-left:auto; font-weight:700; font-variant-numeric:tabular-nums}
+.cwork{white-space:pre-wrap; background:var(--sunk); border-left:3px solid var(--water); padding:7px 10px;
+  margin:6px 0 8px; border-radius:4px; font-size:15px}
+.cwork.none{color:var(--faint); border-left-color:var(--rule); font-style:italic}
+.ctask{width:100%}
+.crow.todo .ctask{border-color:var(--dig); background:var(--warnbg)}
+.csame .btn{margin-top:4px; padding-left:0}
 /* "new" dot on tabs with unread announcements */
 nav button.has-new::after{content:""; display:inline-block; width:8px; height:8px; border-radius:50%;
   background:var(--oxide); margin-left:5px; vertical-align:2px}
@@ -238,6 +251,7 @@ legend{font-size:13.5px; color:var(--slate); font-weight:600; margin-bottom:6px;
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="construction.js"></script>
+<script src="costing.js"></script>
 <script src="ann.js"></script>
 <script src="notify.js"></script>
 </body>

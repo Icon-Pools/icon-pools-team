@@ -162,6 +162,19 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
 .tbl .n{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
 .tbl .dayrow td{font-weight:700; background:var(--sunk)}
 .work{white-space:pre-wrap; margin-top:2px}
+/* two-part switch (Hours: Week / Needs a look; Admin: Employees / Job costing lists) */
+.seg{display:flex; background:var(--sunk); border:1px solid var(--rule); border-radius:10px; padding:3px}
+.seg button{flex:1; border:0; background:none; padding:9px; border-radius:8px; font-weight:700; font-size:15px; color:var(--slate); min-height:42px}
+.seg button[aria-selected="true"]{background:var(--surface); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.badge{display:inline-block; min-width:20px; padding:1px 6px; border-radius:10px; background:var(--oxide); color:#fff;
+  font-size:12px; font-weight:700; line-height:18px; text-align:center; margin-left:4px; vertical-align:1px}
+.review-box{display:flex; align-items:center; width:100%; text-align:left; cursor:pointer; font:inherit; color:inherit; font-size:16px}
+.rev-why{margin:6px 0 2px; display:flex; flex-wrap:wrap; gap:4px}
+/* job costing lists (Admin) */
+.ltbl td{vertical-align:middle}
+.ltbl tr.retired td{color:var(--faint)}
+.ltbl .acts{white-space:nowrap; text-align:right}
+.ltbl .acts .btn{padding:4px 8px; min-height:32px}
 /* Import to job costing */
 .cday{font-size:15px; margin:16px 0 6px}
 .clist{padding:4px 14px}

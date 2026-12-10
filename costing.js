@@ -8,21 +8,7 @@
    Uses sql/09_job_costing.sql. Loaded after construction.js and uses its helpers.
    ========================================================================== */
 
-// The workbook's TASK LIST (LISTS tab, column E) and what each applies to.
-// If a task is added or renamed there, change it here too so the names match.
-const COST_TASKS=[
-  ["Design/Permitting","Both"],["Layout","Both"],["Excavation","Both"],["Pool Kit","Both"],["Walls","Both"],
-  ["Plumbing","Both"],["Plumbing Inspection/Pressure Test","Both"],["Backfill","Both"],["Safety/Silt Fencing","Both"],
-  ["Bonding","Both"],["Conduit","Both"],["Coping","Both"],["Strip Forms (Coping)","Both"],["Pool Deck","Both"],
-  ["Strip Forms (Deck)","Both"],["Concrete Pump","Both"],["Pump","Both"],["Filter","Both"],["Sanitization System","Both"],
-  ["Plumb Equipment Pad","Both"],["Water Features","Both"],["Rock/Gravel","Both"],["Rebar","Both"],["Lighting","Both"],
-  ["Cover / Auto Cover","Both"],["Pool Heater","Both"],["Gas Supply Line","Both"],["Water Supply","Both"],["Automation","Both"],
-  ["Electrician","Both"],["Rental Equipment","Both"],["Equipment Hauling/Transfer","Both"],["Hauling","Both"],
-  ["Clean Up","Both"],["Caulk","Both"],["Startup Chemicals","Both"],["Build Gift","Both"],["Miscellaneous","Both"],
-  ["Collar","Poly"],["Liner Track","Poly"],["Bottom","Poly"],["Liner","Poly"],
-  ["WL Tile/Skimmer Throats","Gunite"],["Grout","Gunite"],["Waterproofing","Gunite"],["Plaster Prep","Gunite"],["Plaster","Gunite"],
-  ["Punch List / Warranty","Both"],["Shop / Lot","Both"],["Weather / Standby","Both"],["Service / Repair","Both"],["Other","Both"]
-];
+// The workbook's task and job lists live in Admin > Job costing lists (sql/10_hours_todo_costing.sql).
 const MONTH_FULL=["January","February","March","April","May","June","July","August","September","October","November","December"];
 // the workbook's week label for the week starting this Monday, e.g. "November 30-December 4"
 function costWeekLabel(mon){
@@ -30,9 +16,16 @@ function costWeekLabel(mon){
   return MONTH_FULL[mon.getMonth()]+" "+mon.getDate()+"-"+
     (fri.getMonth()===mon.getMonth()?"":MONTH_FULL[fri.getMonth()]+" ")+fri.getDate();
 }
-function costTasksFor(type){
-  const t=type==="vinyl"?"Poly":type==="gunite"?"Gunite":null;
-  return COST_TASKS.filter(x=>!t || x[1]==="Both" || x[1]===t).map(x=>x[0]);
+// active tasks for a pool type ("Poly"/"Gunite"; null = all); a retired task already picked stays listed
+function costTasksFor(lists,poolType,current){
+  const out=lists.tasks.filter(x=>!x.retired && (!poolType || x.applies_to==="Both" || x.applies_to===poolType)).map(x=>x.name);
+  if(current && out.indexOf(current)<0) out.push(current);
+  return out;
+}
+// the workbook job for an app pool: the one linked to it, else an active one with the same name
+function costJobFor(lists,poolId,poolName){
+  return lists.jobs.find(j=>j.app_job_id===poolId) ||
+    lists.jobs.find(j=>!j.retired && !j.app_job_id && j.name.trim().toLowerCase()===String(poolName||"").trim().toLowerCase()) || null;
 }
 const round2=n=>Math.round(n*100)/100;
 
@@ -71,27 +64,42 @@ function printHours(entries,from){
 
 /* ---------- Import to job costing (Owners only) ---------- */
 async function viewCosting(){
-  const from=new Date(App.hoursFrom), to=new Date(from); to.setDate(from.getDate()+7);
-  const week=costWeekLabel(from);
+  // the workbook week is Mon-Fri; Saturday counts with it, and Sunday counts with the NEXT week,
+  // so this import covers the Sunday before Monday through Saturday
+  const mon=new Date(App.hoursFrom);
+  const from=new Date(mon); from.setDate(mon.getDate()-1);
+  const to=new Date(mon); to.setDate(mon.getDate()+6);
+  const sat=new Date(mon); sat.setDate(mon.getDate()+5);
+  const week=costWeekLabel(mon);
   const p=n=>String(n).padStart(2,"0");
-  const weekKey=from.getFullYear()+"-"+p(from.getMonth()+1)+"-"+p(from.getDate());
+  const weekKey=mon.getFullYear()+"-"+p(mon.getMonth()+1)+"-"+p(mon.getDate());
   setView('<button class="btn ghost sm" id="cBack">&lsaquo; Hours</button>'+
     '<h2 style="margin-top:6px">Import to job costing</h2>'+
-    '<div class="row" style="margin-bottom:12px"><b style="font-size:17px">'+esc(week)+'</b><span id="cStatus"></span></div>'+
+    '<div class="row" style="margin-bottom:4px"><b style="font-size:17px">'+esc(week)+'</b><span id="cStatus"></span></div>'+
+    '<p class="muted small" style="margin:0 0 12px">Includes Sunday '+(from.getMonth()+1)+'/'+from.getDate()+' through Saturday '+
+      (sat.getMonth()+1)+'/'+sat.getDate()+'. Sunday hours count with the next week.</p>'+
     '<div id="cost">'+loading()+'</div>');
   $("cBack").onclick=viewHours;
-  let data;
-  try{ data=await rpc("cost_week",{p_token:App.token, p_from:from.toISOString(), p_to:to.toISOString(), p_week:weekKey}); }
+  let data, lists;
+  try{ [data,lists]=await Promise.all([
+    rpc("cost_week",{p_token:App.token, p_from:from.toISOString(), p_to:to.toISOString(), p_week:weekKey}),
+    rpc("cost_lists",{p_token:App.token})]); }
   catch(e){ if(e.code!=="expired" && $("cost")) $("cost").innerHTML='<div class="notice err">'+esc(e.message)+'</div>'; return; }
   if(!stillOn("hours") || !$("cost")) return;
   const ents=data.entries;
+  ents.forEach(t=>{ const j=costJobFor(lists,t.job_id,t.job); t.wbJob=j?j.name:null; t.wbType=j?j.pool_type:
+    (t.job_type==="vinyl"?"Poly":t.job_type==="gunite"?"Gunite":null); });
   const open=ents.filter(t=>!t.check_out), done=ents.filter(t=>t.check_out);
+  const unlinked=[...new Set(done.filter(t=>!t.wbJob).map(t=>t.job))];
   const draw=()=>{
     $("cStatus").innerHTML=data.imported_at?'<span class="pill ok">Imported '+esc(tWhen(data.imported_at))+' by '+esc(data.imported_by||"")+'</span>':'<span class="pill">Not imported yet</span>';
     let h='';
     if(open.length) h+='<div class="notice warn">'+open.length+' check-in'+(open.length===1?' is':'s are')+' still open ('+
       open.map(t=>esc(t.employee+" at "+t.job)).join(", ")+'). Check '+(open.length===1?'it':'them')+' out in Hours first; '+
       (open.length===1?'it isn\'t':'they aren\'t')+' included below.</div>';
+    if(unlinked.length) h+='<div class="notice warn">No workbook job is linked to '+unlinked.map(esc).join(", ")+
+      '. Link '+(unlinked.length===1?'it':'them')+' in Admin &gt; Job costing lists; until then '+(unlinked.length===1?'its':'their')+
+      ' check-ins aren\'t in the rows below.</div>';
     if(!done.length){ $("cost").innerHTML=h+'<p class="muted">No finished check-ins this week.</p>'; return; }
     const left=done.filter(t=>!t.task).length;
     h+='<p class="muted small" style="margin:0 0 10px">Pick the task for each check-in. <b>'+(done.length-left)+' of '+done.length+'</b> picked.</p>';
@@ -102,18 +110,20 @@ async function viewCosting(){
       if(d!==day){ if(day) h+='</div>'; day=d; h+='<h3 class="cday">'+esc(d)+'</h3><div class="card clist">'; }
       h+='<div class="crow'+(t.task?'':' todo')+'" data-id="'+esc(t.id)+'">'+
         '<div class="chead"><b>'+esc(t.employee)+'</b> · '+esc(t.job)+
+          (t.wbJob && t.wbJob!==t.job?'<span class="muted small"> (workbook: '+esc(t.wbJob)+')</span>':'')+
           '<span class="muted small"> '+esc(tClock(t.check_in))+' – '+esc(tClock(t.check_out))+'</span>'+
           '<span class="chrs">'+decH(hoursBetween(t.check_in,t.check_out))+' h</span></div>'+
         (t.work?'<div class="cwork">'+esc(t.work)+'</div>':'<div class="cwork none">No description entered</div>')+
         '<select class="pick ctask" aria-label="Task"><option value="">Pick a task…</option>'+
-          costTasksFor(t.job_type).map(x=>'<option'+(x===t.task?' selected':'')+'>'+esc(x)+'</option>').join("")+'</select>'+
+          costTasksFor(lists,t.wbType,t.task).map(x=>'<option'+(x===t.task?' selected':'')+'>'+esc(x)+
+            (lists.tasks.some(y=>y.name===x && y.retired)?' (retired)':'')+'</option>').join("")+'</select>'+
         '<span class="csame"></span></div>';
     });
     if(day) h+='</div>';
     // the rows for ENTRY LOG: matching Job + Task added together, Employee left blank
     const sum={};
-    done.filter(t=>t.task).forEach(t=>{ const k=t.job+"\u0001"+t.task; sum[k]=(sum[k]||0)+hoursBetween(t.check_in,t.check_out); });
-    const order=COST_TASKS.map(x=>x[0]);
+    done.filter(t=>t.task && t.wbJob).forEach(t=>{ const k=t.wbJob+"\u0001"+t.task; sum[k]=(sum[k]||0)+hoursBetween(t.check_in,t.check_out); });
+    const order=lists.tasks.map(x=>x.name);
     const rows=Object.keys(sum).map(k=>{ const [job,task]=k.split("\u0001"); return [week,job,task,round2(sum[k])]; })
       .sort((a,b)=>a[1].localeCompare(b[1])||order.indexOf(a[2])-order.indexOf(b[2]));
     h+='<div class="card"><h3>Rows for the ENTRY LOG</h3>';
@@ -171,4 +181,108 @@ async function viewCosting(){
     });
   };
   draw();
+}
+
+/* ---------- Admin > Job costing lists (Owners and Administrators) ----------
+   The workbook's TASK LIST and job names, so they can be kept matching the LISTS
+   tab without a code change. Retired items leave the dropdowns but stay on
+   check-ins that already used them. Each job can be linked to a pool in the app. */
+async function viewCostLists(){
+  setView(adminSwitch()+'<div id="cl">'+loading()+'</div>');
+  wireAdminSwitch();
+  let L;
+  try{ L=await rpc("cost_lists",{p_token:App.token}); }
+  catch(e){ if(e.code!=="expired" && $("cl")) $("cl").innerHTML='<div class="notice err">'+esc(e.message)+'</div>'; return; }
+  drawCostLists(L);
+}
+function drawCostLists(L){
+  const host=$("cl"); if(!host) return;
+  const pool=id=>L.pools.find(p=>p.id===id);
+  const moveBtns=(kind,i,n)=>'<button class="btn ghost sm" data-mv="-1" '+(i===0?'disabled':'')+' aria-label="Move up">&uarr;</button>'+
+    '<button class="btn ghost sm" data-mv="1" '+(i===n-1?'disabled':'')+' aria-label="Move down">&darr;</button>';
+  const showRet=!!App.showRetired;
+  const tasks=L.tasks.filter(t=>showRet||!t.retired), jobs=L.jobs.filter(j=>showRet||!j.retired);
+  const nRet=L.tasks.filter(t=>t.retired).length+L.jobs.filter(j=>j.retired).length;
+  let h='<p class="sub">Keep these matching the LISTS tab of the Hours Tracking and Job Costing workbook. '+
+    'Retired items leave the dropdowns but stay on check-ins that already used them.</p>';
+  if(nRet) h+='<label class="row small" style="margin-bottom:10px"><input type="checkbox" id="clRet"'+(showRet?' checked':'')+'> Show retired ('+nRet+')</label>';
+  h+='<div class="card"><div class="row" style="margin-bottom:6px"><h3 style="flex:1;margin:0">Tasks</h3>'+
+     '<button class="btn primary sm" id="clAddT">+ Add task</button></div>'+
+     '<table class="tbl ltbl"><thead><tr><th>Task</th><th>For</th><th></th></tr></thead><tbody>'+
+     tasks.map((t,i)=>'<tr data-t="'+esc(t.id)+'" class="'+(t.retired?'retired':'')+'"><td>'+esc(t.name)+(t.retired?' <span class="pill">Retired</span>':'')+'</td>'+
+       '<td>'+esc(t.applies_to)+'</td><td class="acts">'+moveBtns("task",i,tasks.length)+
+       '<button class="btn ghost sm" data-ed>Edit</button></td></tr>').join("")+
+     '</tbody></table></div>';
+  h+='<div class="card"><div class="row" style="margin-bottom:6px"><h3 style="flex:1;margin:0">Jobs</h3>'+
+     '<button class="btn primary sm" id="clAddJ">+ Add job</button></div>'+
+     '<table class="tbl ltbl"><thead><tr><th>Workbook job</th><th>Type</th><th>Pool in the app</th><th></th></tr></thead><tbody>'+
+     jobs.map((j,i)=>{ const p=pool(j.app_job_id);
+       return '<tr data-j="'+esc(j.id)+'" class="'+(j.retired?'retired':'')+'"><td>'+esc(j.name)+(j.retired?' <span class="pill">Retired</span>':'')+'</td>'+
+         '<td>'+esc(j.pool_type)+'</td><td>'+(p?esc(p.name):'<span class="muted">Not linked</span>')+'</td>'+
+         '<td class="acts">'+moveBtns("job",i,jobs.length)+'<button class="btn ghost sm" data-ed>Edit</button></td></tr>'; }).join("")+
+     '</tbody></table></div>';
+  host.innerHTML=h;
+  const done=L2=>{ drawCostLists(L2); };
+  if($("clRet")) $("clRet").onchange=e=>{ App.showRetired=e.target.checked; drawCostLists(L); };
+  $("clAddT").onclick=()=>editCostTask(null,L,done);
+  $("clAddJ").onclick=()=>editCostJob(null,L,done);
+  host.querySelectorAll("tr[data-t]").forEach(tr=>{
+    const t=L.tasks.find(x=>x.id===tr.dataset.t);
+    tr.querySelector("[data-ed]").onclick=()=>editCostTask(t,L,done);
+    tr.querySelectorAll("[data-mv]").forEach(b=>b.onclick=()=>withBusy(b,async()=>{
+      // move past any hidden retired neighbours too
+      const vis=tasks.map(x=>x.id), i=vis.indexOf(t.id), j=i+(+b.dataset.mv), target=vis[j];
+      let L2=L; const steps=Math.abs(L.tasks.findIndex(x=>x.id===target)-L.tasks.findIndex(x=>x.id===t.id));
+      for(let k=0;k<steps;k++) L2=await rpc("cost_list_move",{p_token:App.token,p_kind:"task",p_id:t.id,p_dir:+b.dataset.mv});
+      done(L2); }));
+  });
+  host.querySelectorAll("tr[data-j]").forEach(tr=>{
+    const jb=L.jobs.find(x=>x.id===tr.dataset.j);
+    tr.querySelector("[data-ed]").onclick=()=>editCostJob(jb,L,done);
+    tr.querySelectorAll("[data-mv]").forEach(b=>b.onclick=()=>withBusy(b,async()=>{
+      const vis=jobs.map(x=>x.id), i=vis.indexOf(jb.id), target=vis[i+(+b.dataset.mv)];
+      let L2=L; const steps=Math.abs(L.jobs.findIndex(x=>x.id===target)-L.jobs.findIndex(x=>x.id===jb.id));
+      for(let k=0;k<steps;k++) L2=await rpc("cost_list_move",{p_token:App.token,p_kind:"job",p_id:jb.id,p_dir:+b.dataset.mv});
+      done(L2); }));
+  });
+}
+function editCostTask(t,L,done){
+  const opt=(v,cur)=>'<option'+(v===cur?' selected':'')+'>'+v+'</option>';
+  openSheet(t?"Edit task":"Add task",
+    '<label class="f">Task name (exactly as on LISTS)<input id="ctName" maxlength="80" value="'+esc(t?t.name:"")+'"></label>'+
+    '<label class="f">Used on<select id="ctFor">'+opt("Both",t?t.applies_to:"Both")+opt("Poly",t&&t.applies_to)+opt("Gunite",t&&t.applies_to)+'</select></label>'+
+    (t?'<p class="muted small" style="margin:0 0 12px">Renaming also renames it on check-ins that already have this task.</p>':'')+
+    '<div class="row" style="justify-content:space-between">'+
+      (t?'<button class="btn '+(t.retired?'':'danger')+'" id="ctRet">'+(t.retired?'Bring back':'Retire')+'</button>':'<span></span>')+
+      '<button class="btn primary" id="ctSave">'+(t?'Save':'Add task')+'</button></div>');
+  if(!t) $("ctName").focus();
+  const save=retired=>withBusy($("ctSave"),async()=>{
+    const L2=await rpc("cost_task_save",{p_token:App.token, p_id:t?t.id:null, p_name:$("ctName").value,
+      p_applies_to:$("ctFor").value, p_retired:retired});
+    closeSheet(); toast("Saved"); done(L2);
+  });
+  $("ctSave").onclick=()=>save(t?t.retired:false);
+  if($("ctRet")) $("ctRet").onclick=()=>save(!t.retired);
+}
+function editCostJob(j,L,done){
+  const opt=(v,cur)=>'<option'+(v===cur?' selected':'')+'>'+v+'</option>';
+  const linkedTo=id=>L.jobs.find(x=>x.app_job_id===id && (!j || x.id!==j.id));
+  openSheet(j?"Edit job":"Add job",
+    '<label class="f">Job name (exactly as on LISTS)<input id="cjName" maxlength="80" value="'+esc(j?j.name:"")+'"></label>'+
+    '<label class="f">Type<select id="cjType">'+opt("Poly",j?j.pool_type:"Poly")+opt("Gunite",j&&j.pool_type)+'</select></label>'+
+    '<label class="f">Pool in the app<select id="cjPool"><option value="">Not linked</option>'+
+      L.pools.map(p=>{ const o=linkedTo(p.id);
+        return '<option value="'+esc(p.id)+'"'+(j&&j.app_job_id===p.id?' selected':'')+'>'+esc(p.name)+(o?' (now linked to '+esc(o.name)+')':'')+'</option>'; }).join("")+
+    '</select></label>'+
+    '<div class="row" style="justify-content:space-between">'+
+      (j?'<button class="btn '+(j.retired?'':'danger')+'" id="cjRet">'+(j.retired?'Bring back':'Retire')+'</button>':'<span></span>')+
+      '<button class="btn primary" id="cjSave">'+(j?'Save':'Add job')+'</button></div>');
+  if(!j) $("cjName").focus();
+  const save=retired=>withBusy($("cjSave"),async()=>{
+    const L2=await rpc("cost_job_save",{p_token:App.token, p_id:j?j.id:null, p_name:$("cjName").value,
+      p_pool_type:$("cjType").value, p_app_job_id:$("cjPool").value||null, p_retired:retired});
+    closeSheet(); toast("Saved"); done(L2);
+  });
+  $("cjSave").onclick=()=>save(j?j.retired:false);
+  if($("cjRet")) $("cjRet").onclick=()=>save(!j.retired);
 }

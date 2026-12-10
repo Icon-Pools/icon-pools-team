@@ -276,7 +276,7 @@ function showApp(){
   });
   const inDept=DEPTS.indexOf(App.tab)>=0;
   drawSubtabs(inDept);
-  const frame=App.tab==="construction" && (sub()==="schedule"||sub()==="customer") ? sub() : null;
+  const frame=App.tab==="construction" && ["schedule","customer","todo"].indexOf(sub())>=0 ? sub() : null;
   const onBoard=!!frame;
   showBoard(frame);
   $("view").hidden=onBoard;
@@ -307,6 +307,7 @@ function drawSubtabs(on){
   nav.querySelectorAll("button").forEach(b=>{
     b.onclick=()=>{ App.subs[App.tab]=b.dataset.c; showApp(); };
   });
+  if(typeof paintHoursBadge==="function") paintHoursBadge();   // construction.js: Needs a look count
 }
 function viewDept(){
   if(sub()==="ann"){ setView('<div id="annHost"></div>'); annBlock($("annHost"),App.tab); return; }
@@ -319,7 +320,8 @@ function viewDept(){
    switch tabs, so unapproved schedule changes survive a trip to another tab.
    The Customer view is the same page in presentation mode (board.html?customer=1). */
 const FRAMES={schedule:["boardHost","board.html","Production Board"],
-              customer:["custHost","board.html?customer=1","Customer view"]};
+              customer:["custHost","board.html?customer=1","Customer view"],
+              todo:["todoHost","board.html?todo=1","To-do"]};
 function showBoard(which){
   Object.keys(FRAMES).forEach(k=>{
     const [id,src,title]=FRAMES[k];
@@ -379,11 +381,22 @@ window.addEventListener("appinstalled",()=>{
 });
 
 /* ---------- Admin tab ---------- */
+// Admin: Employees, or the job costing lists (costing.js)
+function adminSwitch(){
+  return '<div class="seg" role="tablist" style="margin-bottom:14px">'+
+    '<button role="tab" data-av="emp" aria-selected="'+(App.adminView!=="lists")+'">Employees</button>'+
+    '<button role="tab" data-av="lists" aria-selected="'+(App.adminView==="lists")+'">Job costing lists</button></div>';
+}
+function wireAdminSwitch(){
+  document.querySelectorAll("[data-av]").forEach(b=>{ b.onclick=()=>{ App.adminView=b.dataset.av; viewAdmin(); }; });
+}
 async function viewAdmin(){
-  setView('<div class="row" style="margin-bottom:4px"><h2 style="flex:1;margin:0">Employees</h2>'+
+  if(App.adminView==="lists" && typeof viewCostLists==="function"){ viewCostLists(); return; }
+  setView(adminSwitch()+'<div class="row" style="margin-bottom:4px"><h2 style="flex:1;margin:0">Employees</h2>'+
     '<button class="btn primary sm" id="addEmp">+ Add employee</button></div>'+
     '<p class="sub">Tap someone to edit them, set or reset their PIN, or remove them.</p>'+
     '<div id="staff"><span class="spin" aria-label="Loading"></span></div>');
+  wireAdminSwitch();
   $("addEmp").onclick=()=>openEditor(null);
   try{ App.staff=await rpc("admin_list",{p_token:App.token}); }
   catch(e){

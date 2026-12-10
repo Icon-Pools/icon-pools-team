@@ -483,6 +483,24 @@ tr.nextslot td{background:var(--paper2, rgba(127,127,127,.07)); border-top:1px d
 :fullscreen .cv-when{font-size:20px}
 :fullscreen .cv-status{font-size:24px}
 :fullscreen .cv-big{font-size:48px}
+
+/* ---------- one to-do list ---------- */
+.td{max-width:820px; margin:0 auto}
+.td-sum{color:var(--slate); font-weight:600; margin:0 0 8px}
+.td-list{list-style:none; margin:0; padding:0; background:var(--surface); border:1px solid var(--rule); border-radius:8px}
+.td-item{display:flex; align-items:center; gap:10px; padding:0 14px 0 4px; border-top:1px solid var(--rule2)}
+.td-item:first-child{border-top:0}
+.td-check{flex:1; display:flex; align-items:center; gap:12px; padding:11px 6px; cursor:pointer; min-width:0}
+.td-check input{width:24px; height:24px; flex:none; accent-color:var(--moss)}
+.td-txt{display:flex; flex-direction:column; min-width:0}
+.td-name{font-size:16px; font-weight:600}
+.td-sub{font-size:13px; color:var(--slate)}
+.td-due{font-size:14px; font-weight:600; color:var(--slate); white-space:nowrap}
+.td-item.late .td-name,.td-item.late .td-due{color:var(--oxide)}
+.td-item.late{background:var(--errbg)}
+.td-item.done .td-name{color:var(--faint); text-decoration:line-through}
+.td-item.done .td-due{color:var(--faint)}
+.td-h{font-size:14px; color:var(--slate); margin:18px 0 6px; text-transform:uppercase; letter-spacing:.04em}
 </style>
 </head>
 <body>
@@ -1515,6 +1533,7 @@ async function loadAll(){
     App.staged = clone(App.committed);
     recompute();
     if(!b) App.baseline = currentMap();   // first run: adopt what we computed
+    setTimeout(saveTodoDigest,0);         // the morning email's copy of the to-do list
   }catch(e){ console.warn("load failed",e); }
 }
 async function saveAll(){
@@ -1597,7 +1616,7 @@ const TABS=[["board","Board"],["pipeline","Pipeline"],["schedule","Job progress"
             ["settings","Rules"],["help","How it works"]];
 function renderTabs(){
   const n=document.getElementById("tabs"); n.innerHTML="";
-  if(CUSTOMER){ n.style.display="none"; return; }
+  if(CUSTOMER||TODO_MODE){ n.style.display="none"; return; }
   // view-only staff get the calendar alone, with no other board tabs
   n.style.display=App.canEdit?"":"none";
   if(!App.canEdit){ App.tab="board"; return; }
@@ -1735,7 +1754,7 @@ async function toggleTrigger(jobId,trigId){
   const done=flip(App.staged.jobs); flip(App.committed.jobs);
   render();
   if(App.db && done!==null){
-    try{ await App.db.doc("jobs/"+jobId).update({done:done}); }
+    try{ await App.db.doc("jobs/"+jobId).update({done:done}); saveTodoDigest(); }
     catch(e){ toast("Could not save that tick"); }
   }
 }
@@ -1744,7 +1763,7 @@ function colorOf(id){ const i=jobIdx(id); return i<0?"var(--slate)":jobColor(App
 
 function renderPending(){
   const slot=document.getElementById("pendingSlot"); slot.innerHTML="";
-  if(CUSTOMER) return;
+  if(CUSTOMER||TODO_MODE) return;
   if(!App.canEdit || !isDirty()) return;   // view-only staff can't approve, so don't ask them to
   const d=diffRows();
   const moved=d.filter(x=>x.type==="moved").length;
@@ -4189,13 +4208,69 @@ function viewCustomer(){
 }
 document.addEventListener("fullscreenchange",()=>{ if(CUSTOMER) render(); });
 
+/* ---------- ONE TO-DO LIST (board.html?todo=1) ----------
+   Every to-do from every pool, earliest due first, for Construction > To-do
+   (Owners and Admins). Ticking works exactly like ticking on the Board. */
+const TODO_MODE = new URLSearchParams(location.search).has("todo");
+if(TODO_MODE){ document.documentElement.classList.add("customer"); App.tab="todo"; }
+function viewTodos(){
+  const v=el("div","td");
+  const today=todayStr();
+  const items=triggerItems();
+  // the day each was ticked, as the Board records it on the pool
+  items.forEach(x=>{ const j=App.staged.jobs.find(y=>y.id===x.jobId); x.doneOn=x.done?((j&&j.done||{})[x.trig.id]||null):null; });
+  const open=items.filter(x=>!x.done);
+  // ticked in the last 7 days stay visible below, so a mistaken tick is easy to undo
+  const recent=items.filter(x=>x.done && x.doneOn && diffD(today,x.doneOn)<=7).sort((a,b)=>String(b.doneOn).localeCompare(String(a.doneOn)));
+  if(!items.length){ v.appendChild(el("p","sub","No to-dos yet. To-dos are set up under Schedule > Rules.")); return v; }
+  const late=open.filter(x=>diffD(x.due,today)<0).length;
+  v.appendChild(el("p","td-sum", open.length+" to do"+(late?" · "+late+" overdue":"")));
+  const row=(x,isDone)=>{
+    const overdue=!isDone && diffD(x.due,today)<0;
+    const li=el("li","td-item"+(overdue?" late":"")+(isDone?" done":""));
+    const lab=el("label","td-check");
+    const cb=el("input"); cb.type="checkbox"; cb.checked=!!isDone; cb.disabled=!App.canEdit;
+    cb.onchange=()=>toggleTrigger(x.jobId,x.trig.id);
+    lab.appendChild(cb);
+    const t=el("span","td-txt");
+    t.appendChild(el("span","td-name",x.trig.action||x.trig.label||"To-do"));
+    t.appendChild(el("span","td-sub",x.pool+" · "+x.step));
+    lab.appendChild(t);
+    li.appendChild(lab);
+    const d=diffD(x.due,today);
+    li.appendChild(el("span","td-due", isDone?"Done "+fmt(x.doneOn):
+      d<0?(-d)+" day"+(d===-1?"":"s")+" late":d===0?"Today":d===1?"Tomorrow":dow(x.due)+" "+fmt(x.due)));
+    return li;
+  };
+  const ul=el("ul","td-list");
+  open.forEach(x=>ul.appendChild(row(x,false)));
+  v.appendChild(ul);
+  if(recent.length){
+    v.appendChild(el("h3","td-h","Done in the last week"));
+    const dl=el("ul","td-list"); recent.forEach(x=>dl.appendChild(row(x,true))); v.appendChild(dl);
+  }
+  return v;
+}
+// Save the open to-dos for Spencer's morning email (read by the Google Apps Script).
+// Only from the approved schedule: skipped while this screen has unapproved changes.
+App._digest=null;
+async function saveTodoDigest(){
+  if(!App.canEdit || !App.db || CUSTOMER || isDirty()) return;
+  const items=triggerItems().filter(x=>!x.done)
+    .map(x=>({due:x.due, pool:x.pool, action:x.trig.action||x.trig.label||"To-do", step:x.step}))
+    .sort((a,b)=>a.due.localeCompare(b.due)||a.pool.localeCompare(b.pool));
+  const s=JSON.stringify(items);
+  if(s===App._digest) return;
+  try{ await BoardDB.rpc("todo_digest_save",{p_items:items}); App._digest=s; }catch(e){}
+}
+
 /* ---------- MAIN RENDER ---------- */
 function render(){
   renderTabs(); renderPending();
   const host=document.getElementById("view"); host.innerHTML="";
   let v;
   try{
-    v = App.tab==="customer"?viewCustomer():App.tab==="board"?viewBoard():App.tab==="pipeline"?viewPipeline():
+    v = App.tab==="todo"?viewTodos():App.tab==="customer"?viewCustomer():App.tab==="board"?viewBoard():App.tab==="pipeline"?viewPipeline():
         App.tab==="schedule"?viewSchedule():App.tab==="calendar"?viewCalendar():
         App.tab==="outlook"?viewOutlook():App.tab==="assist"?viewAssist():
         App.tab==="moves"?viewMoves():

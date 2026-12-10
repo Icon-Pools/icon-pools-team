@@ -52,7 +52,7 @@ function stillOn(tab){ return App.screen==="app" && App.tab==="construction" && 
 function conTabs(){            // after Announcements, which every department has
   const t=[["schedule","Schedule"]];
   if(isCrew(App.me)) t.push(["checkin","Check in"],["notes","Notes"]);
-  if(isAdmin(App.me)) t.push(["hours","Hours"],["customer","Customer view"]);
+  if(isAdmin(App.me)) t.push(["hours","Hours"],["todo","To-do"],["customer","Customer view"]);
   return t;
 }
 function viewConstruction(){
@@ -304,10 +304,22 @@ async function viewArchive(){
    HOURS (Owners and Administrators)
    ========================================================================== */
 App.hoursFrom = App.hoursFrom || weekStart(new Date());
+// Hours has two parts: the week, and Needs a look (check-ins to review)
+function hoursSwitch(){
+  const n=App.reviewCount||0;
+  return '<div class="seg" role="tablist" style="margin-bottom:12px">'+
+    '<button role="tab" data-hm="week" aria-selected="'+(App.hoursMode!=="review")+'">Week</button>'+
+    '<button role="tab" data-hm="review" aria-selected="'+(App.hoursMode==="review")+'">Needs a look'+
+      (n?' <span class="badge">'+n+'</span>':'')+'</button></div>';
+}
+function wireHoursSwitch(){
+  document.querySelectorAll("[data-hm]").forEach(b=>{ b.onclick=()=>{ App.hoursMode=b.dataset.hm; viewHours(); }; });
+}
 async function viewHours(){
+  if(App.hoursMode==="review") return viewReview();
   const from=new Date(App.hoursFrom), to=new Date(from); to.setDate(from.getDate()+7);
   const last=new Date(to); last.setDate(to.getDate()-1);
-  setView('<div class="row" style="margin-bottom:12px">'+
+  setView(hoursSwitch()+'<div id="reviewBox"></div><div class="row" style="margin-bottom:12px">'+
       '<button class="btn sm" id="wPrev" aria-label="Previous week">&lsaquo;</button>'+
       '<b style="min-width:150px;text-align:center">'+esc(MONS[from.getMonth()]+" "+from.getDate()+" – "+MONS[last.getMonth()]+" "+last.getDate())+'</b>'+
       '<button class="btn sm" id="wNext" aria-label="Next week">&rsaquo;</button>'+
@@ -320,6 +332,8 @@ async function viewHours(){
   const shift=n=>{ const d=new Date(App.hoursFrom); d.setDate(d.getDate()+n); App.hoursFrom=d; viewHours(); };
   $("wPrev").onclick=()=>shift(-7); $("wNext").onclick=()=>shift(7);
   $("wNow").onclick=()=>{ App.hoursFrom=weekStart(new Date()); viewHours(); };
+  wireHoursSwitch();
+  refreshReviewCount(true).then(drawReviewBox);   // fresh each time, so a fix shows right away
   let rep;
   try{ rep=await rpc("time_report",{p_token:App.token, p_from:from.toISOString(), p_to:to.toISOString()}); }
   catch(e){ if(e.code!=="expired" && $("hrs")) $("hrs").innerHTML='<div class="notice err">'+esc(e.message)+'</div>'; return; }
@@ -477,4 +491,70 @@ function downloadHours(ents,from,last){
   const url=URL.createObjectURL(new Blob(["﻿"+lines.join("\r\n")],{type:"text/csv"}));
   const a=document.createElement("a"); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+
+/* ============================================================================
+   NEEDS A LOOK (Hours, Owners and Administrators)
+   Check-ins still open after 10 hours, under 1 hour, over 10 hours, past
+   midnight, overlapping, or on a weekend. Edit them the usual way (reason
+   required, history kept) or Approve. Approved or fixed ones drop off for good.
+   Uses sql/10_hours_todo_costing.sql.
+   ========================================================================== */
+App.reviewCount=0; App._reviewAt=0;
+async function refreshReviewCount(force){
+  if(!isAdmin(App.me)) return 0;
+  if(!force && Date.now()-App._reviewAt<20000) return App.reviewCount;
+  try{ App.reviewCount=await rpc("review_count",{p_token:App.token}); App._reviewAt=Date.now(); }catch(e){}
+  paintHoursBadge(true);
+  return App.reviewCount;
+}
+// the count on the Hours tab
+function paintHoursBadge(noFetch){
+  const b=document.querySelector('#subtabs [data-c="hours"]'); if(!b) return;
+  const n=App.reviewCount||0;
+  b.innerHTML='Hours'+(n?' <span class="badge" aria-label="'+n+' need a look">'+n+'</span>':'');
+  if(!noFetch) refreshReviewCount();
+}
+// the clickable box at the top of the week
+function drawReviewBox(){
+  const host=$("reviewBox"); if(!host) return;
+  const n=App.reviewCount||0;
+  host.innerHTML=n?'<button class="notice warn review-box" id="toReview"><b>'+n+' check-in'+(n===1?' needs':'s need')+
+    ' a look</b><span class="grow"></span><span aria-hidden="true">&rsaquo;</span></button>':'';
+  if($("toReview")) $("toReview").onclick=()=>{ App.hoursMode="review"; viewHours(); };
+  const seg=document.querySelector('[data-hm="review"]');
+  if(seg) seg.innerHTML='Needs a look'+(n?' <span class="badge">'+n+'</span>':'');
+}
+async function viewReview(){
+  setView(hoursSwitch()+'<div id="rev">'+loading()+'</div>');
+  wireHoursSwitch();
+  let list;
+  try{ list=await rpc("review_list",{p_token:App.token}); }
+  catch(e){ if(e.code!=="expired" && $("rev")) $("rev").innerHTML='<div class="notice err">'+esc(e.message)+'</div>'; return; }
+  if(!stillOn("hours") || App.hoursMode!=="review" || !$("rev")) return;
+  App.reviewCount=list.length; App._reviewAt=Date.now(); paintHoursBadge(true);
+  const seg=document.querySelector('[data-hm="review"]');
+  if(seg) seg.innerHTML='Needs a look'+(list.length?' <span class="badge">'+list.length+'</span>':'');
+  if(!list.length){ $("rev").innerHTML='<p class="muted">Nothing needs a look right now.</p>'; return; }
+  $("rev").innerHTML='<div class="card clist">'+list.map(t=>
+    '<div class="crow" data-id="'+esc(t.id)+'">'+
+      '<div class="chead"><b>'+esc(t.employee)+'</b> · '+esc(t.job)+
+        '<span class="muted small"> '+esc(tDay(t.check_in))+', '+esc(tClock(t.check_in))+' – '+
+        (t.check_out?esc((new Date(t.check_out).toDateString()!==new Date(t.check_in).toDateString()?tDay(t.check_out)+', ':'')+tClock(t.check_out)):'still checked in')+'</span>'+
+        '<span class="chrs">'+decH(hoursBetween(t.check_in,t.check_out))+' h</span></div>'+
+      '<div class="rev-why">'+t.reasons.map(r=>'<span class="pill warn">'+esc(r)+'</span>').join(" ")+'</div>'+
+      (t.work?'<div class="cwork">'+esc(t.work)+'</div>':'')+
+      '<div class="row" style="justify-content:flex-end"><button class="btn sm" data-a="edit">Edit</button>'+
+        '<button class="btn primary sm" data-a="ok">Approve</button></div>'+
+    '</div>').join("")+'</div>';
+  $("rev").querySelectorAll(".crow").forEach(row=>{
+    const t=list.find(x=>x.id===row.dataset.id);
+    // the same edit as tapping it on the week: reason required, history kept
+    row.querySelector('[data-a="edit"]').onclick=()=>t.check_out?fixEntry(t):officeCheckOut(t);
+    const ok=row.querySelector('[data-a="ok"]');
+    ok.onclick=()=>withBusy(ok,async()=>{
+      await rpc("time_review_approve",{p_token:App.token, p_id:t.id});
+      toast("Approved"); await refreshReviewCount(true); viewHours();
+    });
+  });
 }

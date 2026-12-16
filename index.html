@@ -162,6 +162,20 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
 .tbl .n{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
 .tbl .dayrow td{font-weight:700; background:var(--sunk)}
 .work{white-space:pre-wrap; margin-top:2px}
+/* Square Calc */
+.sq{max-width:460px; margin:0 auto}
+.sq-side{margin-bottom:12px}
+.sq-row{display:flex; gap:10px; margin-top:4px}
+.sq-f{flex:1; display:flex; align-items:center; gap:6px; font-weight:600; color:var(--slate)}
+.sq-f input{width:100%; min-width:0; padding:12px; font-size:20px; font-weight:600; border:1px solid var(--rule);
+  border-radius:var(--radius); background:var(--sunk); color:var(--ink); text-align:right}
+.sq-f input.bad{border-color:var(--oxide); background:var(--errbg)}
+.sq-f span{order:2; min-width:18px}
+.sq-out{background:var(--sunk); border:1px solid var(--rule); border-left:4px solid var(--water); border-radius:var(--radius);
+  padding:12px 14px; margin:4px 0 16px}
+.sq-k{font-size:13px; font-weight:700; color:var(--slate); text-transform:uppercase; letter-spacing:.04em}
+.sq-big{font-size:36px; font-weight:700; letter-spacing:-.01em; line-height:1.15}
+.sq-ok{border-left-color:var(--moss); background:var(--okbg); color:var(--moss); font-weight:600}
 /* two-part switch (Hours: Week / Needs a look; Admin: Employees / Job costing lists) */
 .seg{display:flex; background:var(--sunk); border:1px solid var(--rule); border-radius:10px; padding:3px}
 .seg button{flex:1; border:0; background:none; padding:9px; border-radius:8px; font-weight:700; font-size:15px; color:var(--slate); min-height:42px}

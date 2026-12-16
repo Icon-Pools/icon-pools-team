@@ -53,6 +53,8 @@ function conTabs(){            // after Announcements, which every department ha
   const t=[["schedule","Schedule"]];
   if(isCrew(App.me)) t.push(["checkin","Check in"],["notes","Notes"]);
   if(isAdmin(App.me)) t.push(["hours","Hours"],["todo","To-do"],["customer","Customer view"]);
+  // last: the square calculator, for the crew, Owners, Admins and Office Staff
+  if(isCrew(App.me) || (App.me.roles||[]).indexOf("Office Staff")>=0) t.push(["square","Square Calc"]);
   return t;
 }
 function viewConstruction(){
@@ -60,6 +62,7 @@ function viewConstruction(){
   if(s==="checkin") return viewCheckin();
   if(s==="notes") return viewNotes();
   if(s==="hours") return viewHours();
+  if(s==="square") return viewSquare();
 }
 let jobsCache=null;
 async function conJobs(force){
@@ -557,4 +560,64 @@ async function viewReview(){
       toast("Approved"); await refreshReviewCount(true); viewHours();
     });
   });
+}
+
+/* ============================================================================
+   SQUARE CALC: the diagonal of a rectangle from its two sides, so the crew can
+   check a layout is square (corner to corner should read this). Optional:
+   type the measured diagonal to see how far out of square it is.
+   ========================================================================== */
+// inches typed as "6", "6.5", "6 1/2" or "1/2"; feet as "12" or "12.5"
+function sqParse(v){
+  v=String(v||"").trim().replace(/"|'|in|ft/gi,"").trim();
+  if(!v) return 0;
+  let m=v.match(/^(\d+(?:\.\d+)?)\s+(\d+)\s*\/\s*(\d+)$/);
+  if(m) return +m[1]+(+m[3]?+m[2]/+m[3]:NaN);
+  m=v.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if(m) return +m[2]?+m[1]/+m[2]:NaN;
+  return /^\d*\.?\d+$/.test(v)?+v:NaN;
+}
+// inches -> 34' 7 5/16" (nearest 1/16 inch)
+function sqFmt(inches){
+  let s=Math.round(inches*16);
+  const ft=Math.floor(s/192); s-=ft*192;
+  let whole=Math.floor(s/16), sx=s-whole*16, d=16;
+  while(sx && sx%2===0){ sx/=2; d/=2; }
+  return ft+"' "+whole+(sx?" "+sx+"/"+d:"")+'"';
+}
+App.sq=App.sq||{af:"",ai:"",bf:"",bi:"",mf:"",mi:""};
+function viewSquare(){
+  const f=(id,label,ph)=>'<label class="sq-f"><span>'+label+'</span><input id="'+id+'" inputmode="decimal" autocomplete="off" placeholder="'+ph+'" value="'+esc(App.sq[id.slice(2)]||"")+'"></label>';
+  setView('<div class="card sq">'+
+    '<p class="muted small" style="margin:0 0 12px">Enter both sides. Corner to corner should measure the diagonal when the layout is square.</p>'+
+    '<div class="sq-side"><b>Side A</b><div class="sq-row">'+f("sqaf","ft","0")+f("sqai","in","0")+'</div></div>'+
+    '<div class="sq-side"><b>Side B</b><div class="sq-row">'+f("sqbf","ft","0")+f("sqbi","in","0")+'</div></div>'+
+    '<div class="sq-out" id="sqOut"></div>'+
+    '<div class="sq-side"><b>Measured diagonal</b> <span class="muted small">(optional)</span><div class="sq-row">'+f("sqmf","ft","0")+f("sqmi","in","0")+'</div></div>'+
+    '<div id="sqChk"></div>'+
+    '<button class="btn ghost sm" id="sqClear" style="margin-top:6px">Clear</button></div>');
+  const ids=["af","ai","bf","bi","mf","mi"];
+  const calc=()=>{
+    ids.forEach(k=>App.sq[k]=$("sq"+k).value);
+    const v=k=>sqParse(App.sq[k]);
+    const bad=ids.filter(k=>isNaN(v(k)));
+    ids.forEach(k=>$("sq"+k).classList.toggle("bad",isNaN(v(k))));
+    const a=v("af")*12+v("ai"), b=v("bf")*12+v("bi"), m=v("mf")*12+v("mi");
+    const out=$("sqOut"), chk=$("sqChk");
+    if(bad.some(k=>k[0]!=="m") || !(a>0 && b>0)){
+      out.innerHTML='<div class="sq-k">Diagonal</div><div class="sq-big muted">'+(bad.length?'Check the numbers':'—')+'</div>';
+      chk.innerHTML=""; return;
+    }
+    const d=Math.sqrt(a*a+b*b);
+    out.innerHTML='<div class="sq-k">Diagonal</div><div class="sq-big">'+esc(sqFmt(d))+'</div>'+
+      '<div class="muted small">'+(d/12).toFixed(2)+' ft · '+esc(sqFmt(a))+' × '+esc(sqFmt(b))+'</div>';
+    if(!isNaN(m) && m>0){
+      const off=m-d, n=Math.round(Math.abs(off)*16);
+      chk.innerHTML=n===0?'<div class="notice sq-ok">Square (within 1/16")</div>':
+        '<div class="notice warn">'+(off>0?"Long":"Short")+' by '+esc(sqFmt(Math.abs(off)).replace(/^0' /,"").replace(/^0 (?=\d+\/)/,""))+'</div>';
+    } else chk.innerHTML="";
+  };
+  ids.forEach(k=>{ $("sq"+k).oninput=calc; });
+  $("sqClear").onclick=()=>{ ids.forEach(k=>{ App.sq[k]=""; $("sq"+k).value=""; }); calc(); $("sqaf").focus(); };
+  calc();
 }

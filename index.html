@@ -195,6 +195,12 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
   .rc-photo{width:100%; max-height:340px}
   .rc-line{grid-template-columns:1fr 100px 36px; grid-template-areas:"item cost rm" "cat cat cat" "job job job" "jc jc jc" "type type type"}
 }
+/* receipt duplicates: side by side */
+.rc-cmp{display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px}
+.rc-side{display:flex; flex-direction:column; gap:6px; min-width:0}
+.rc-side .rc-photo{width:100%; max-height:420px}
+.rc-tag{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--water)}
+.rc-tag.other{color:var(--dig)}
 /* Plans */
 .pl-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:12px}
 .pl-page{background:var(--surface); border:1px solid var(--rule); border-radius:var(--radius); padding:8px; display:flex; flex-direction:column}

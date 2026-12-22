@@ -78,8 +78,7 @@ async function viewReceiptUpload(){
     '<div id="rcPrev"></div>'+
     '<label class="f">Note (optional)<textarea id="rcNote" rows="2" maxlength="1000" placeholder="e.g. Rock for Updike, paid with company card"></textarea></label>'+
     '<div class="notice warn rc-ask"><b>Are the date, job name, total, and items all easily readable in the photo?</b></div>'+
-    '<button class="btn primary block big-btn" id="rcSend" disabled>Submit receipt</button></div>'+
-    '<div class="card"><h3>Your recent receipts</h3><div id="rcMine">'+loading()+'</div></div>');
+    '<button class="btn primary block big-btn" id="rcSend" disabled>Submit receipt</button></div>');
   let photo=null;
   const show=async f=>{
     if(!f) return;
@@ -98,14 +97,6 @@ async function viewReceiptUpload(){
     toast("Receipt "+rcpNo(d.number)+" sent. Thanks!");
     viewReceiptUpload();
   });
-  let mine=[];
-  try{ mine=await rpc("receipt_mine",{p_token:App.token}); }catch(e){ if(e.code==="expired") return; }
-  const host=$("rcMine"); if(!host) return;
-  const word={tonya:"Waiting for review",spencer:"Being entered",done:"Done"};
-  host.innerHTML=mine.length?'<table class="tbl"><tbody>'+mine.map(r=>'<tr><td><b>'+rcpNo(r.number)+'</b>'+
-    (r.note?'<div class="muted small">'+esc(r.note)+'</div>':'')+'</td><td class="muted small">'+esc(tWhen(r.uploaded_at))+'</td><td class="n">'+
-    '<span class="pill'+(r.stage==="done"?" ok":"")+'">'+word[r.stage]+'</span></td></tr>').join("")+'</tbody></table>'
-    :'<p class="muted" style="margin:0">None yet.</p>';
 }
 
 /* ============================================================================

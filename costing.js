@@ -188,7 +188,8 @@ async function viewCosting(){
    tab without a code change. Retired items leave the dropdowns but stay on
    check-ins that already used them. Each job can be linked to a pool in the app. */
 async function viewCostLists(){
-  setView(adminSwitch()+'<div id="cl">'+loading()+'</div>');
+  setView(adminSwitch()+'<div id="ecHost"></div><div id="cl">'+loading()+'</div>');
+  if(typeof expenseCategoriesCard==="function") expenseCategoriesCard($("ecHost"));   // receipts.js
   wireAdminSwitch();
   let L;
   try{ L=await rpc("cost_lists",{p_token:App.token}); }

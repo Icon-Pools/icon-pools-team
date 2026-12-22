@@ -54,6 +54,7 @@ function conTabs(){            // after Announcements, which every department ha
   if(isCrew(App.me)) t.push(["checkin","Check in"],["notes","Notes"]);
   if(isAdmin(App.me)) t.push(["hours","Hours"],["todo","To-do"],["customer","Customer view"]);
   // last: the square calculator, for the crew, Owners, Admins and Office Staff
+  if(typeof canViewPlans==="function" && canViewPlans(App.me)) t.push(["plans","Plans"]);                    // plans.js
   if(typeof canUploadReceipts==="function" && canUploadReceipts(App.me)) t.push(["receipts","Receipts"]);   // receipts.js
   if(isCrew(App.me) || (App.me.roles||[]).indexOf("Office Staff")>=0) t.push(["square","Square Calc"]);
   return t;
@@ -65,6 +66,7 @@ function viewConstruction(){
   if(s==="hours") return viewHours();
   if(s==="square") return viewSquare();
   if(s==="receipts") return viewReceiptUpload();
+  if(s==="plans") return viewPlans();
 }
 let jobsCache=null;
 async function conJobs(force){

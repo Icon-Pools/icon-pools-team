@@ -182,7 +182,7 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
 .rc-line .rc-jc{grid-area:jc} .rc-line .rc-type{grid-area:type} .rc-line .rc-rm{grid-area:rm; align-self:start}
 .rc-line input,.rc-line select{padding:8px; border:1px solid var(--rule); border-radius:var(--radius); background:var(--sunk); color:var(--ink); font-size:14px; min-width:0; width:100%}
 .rc-line select:disabled{opacity:.45}
-.rc-viewer{align-items:flex-start; flex-direction:column; padding:10px}
+.scrim.rc-viewer{align-items:stretch; justify-content:flex-start; flex-direction:column; padding:10px; padding-top:calc(10px + env(safe-area-inset-top,0px)); background:rgba(8,14,19,.94)}
 .rc-viewer .btn{align-self:flex-end; margin-bottom:8px}
 .rc-scroll{overflow:auto; width:100%; flex:1; text-align:center}
 .rc-scroll img{max-width:100%; cursor:zoom-in; background:#fff}
@@ -195,6 +195,18 @@ label.f textarea{resize:vertical; font-family:inherit; line-height:1.4}
   .rc-photo{width:100%; max-height:340px}
   .rc-line{grid-template-columns:1fr 100px 36px; grid-template-areas:"item cost rm" "cat cat cat" "job job job" "jc jc jc" "type type type"}
 }
+/* Plans */
+.pl-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:12px}
+.pl-page{background:var(--surface); border:1px solid var(--rule); border-radius:var(--radius); padding:8px; display:flex; flex-direction:column}
+.pl-page img{width:100%; aspect-ratio:3/4; object-fit:contain; background:#fff; border:1px solid var(--rule2); border-radius:4px; cursor:zoom-in}
+.pl-cap{font-size:13.5px; font-weight:600; margin-top:6px; overflow-wrap:anywhere}
+.pl-acts{display:flex; flex-wrap:wrap; gap:2px; margin-top:4px}
+.pl-acts .btn{padding:3px 8px; min-height:30px; font-size:13px}
+.scrim.pl-viewer{flex-direction:column; align-items:stretch; justify-content:flex-start; padding:0; background:#0d1319}
+.pl-bar{display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px calc(8px); padding-top:calc(8px + env(safe-area-inset-top,0px)); background:var(--surface)}
+.pl-count{font-weight:600; font-size:14px; flex:1 1 100%; order:-1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pl-scroll{flex:1; overflow:auto; text-align:center; padding:8px}
+.pl-scroll img{max-width:100%; background:#fff; cursor:zoom-in}
 /* Square Calc */
 .sq{max-width:460px; margin:0 auto}
 .sq-side{margin-bottom:12px}
@@ -313,6 +325,7 @@ legend{font-size:13.5px; color:var(--slate); font-weight:600; margin-bottom:6px;
 <script src="construction.js"></script>
 <script src="costing.js"></script>
 <script src="receipts.js"></script>
+<script src="plans.js"></script>
 <script src="ann.js"></script>
 <script src="notify.js"></script>
 </body>

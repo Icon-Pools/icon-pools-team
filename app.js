@@ -381,22 +381,27 @@ window.addEventListener("appinstalled",()=>{
 });
 
 /* ---------- Admin tab ---------- */
-// Admin: Employees, or the job costing lists (costing.js)
+// Admin: Employees, Receipts (receipts.js), or the lists (costing.js)
 function adminSwitch(){
+  const v=App.adminView||"emp", n=App.receiptCount||0;
   return '<div class="seg" role="tablist" style="margin-bottom:14px">'+
-    '<button role="tab" data-av="emp" aria-selected="'+(App.adminView!=="lists")+'">Employees</button>'+
-    '<button role="tab" data-av="lists" aria-selected="'+(App.adminView==="lists")+'">Job costing lists</button></div>';
+    '<button role="tab" data-av="emp" aria-selected="'+(v==="emp")+'">Employees</button>'+
+    '<button role="tab" data-av="receipts" aria-selected="'+(v==="receipts")+'">Receipts'+(n?' <span class="badge">'+n+'</span>':'')+'</button>'+
+    '<button role="tab" data-av="lists" aria-selected="'+(v==="lists")+'">Lists</button></div>';
 }
 function wireAdminSwitch(){
   document.querySelectorAll("[data-av]").forEach(b=>{ b.onclick=()=>{ App.adminView=b.dataset.av; viewAdmin(); }; });
 }
 async function viewAdmin(){
   if(App.adminView==="lists" && typeof viewCostLists==="function"){ viewCostLists(); return; }
+  if(App.adminView==="receipts" && typeof viewReceiptsAdmin==="function"){ viewReceiptsAdmin(); return; }
   setView(adminSwitch()+'<div class="row" style="margin-bottom:4px"><h2 style="flex:1;margin:0">Employees</h2>'+
     '<button class="btn primary sm" id="addEmp">+ Add employee</button></div>'+
     '<p class="sub">Tap someone to edit them, set or reset their PIN, or remove them.</p>'+
     '<div id="staff"><span class="spin" aria-label="Loading"></span></div>');
   wireAdminSwitch();
+  if(typeof refreshReceiptCount==="function") refreshReceiptCount().then(()=>{   // receipts.js: count on the Receipts switch
+    const b=document.querySelector('[data-av="receipts"]'); if(b && App.receiptCount) b.innerHTML='Receipts <span class="badge">'+App.receiptCount+'</span>'; });
   $("addEmp").onclick=()=>openEditor(null);
   try{ App.staff=await rpc("admin_list",{p_token:App.token}); }
   catch(e){

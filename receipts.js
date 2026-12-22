@@ -106,7 +106,7 @@ App.rcView=App.rcView||"tonya";
 async function refreshReceiptCount(){
   if(!isAdmin(App.me)) return;
   try{ const d=await rpc("receipt_list",{p_token:App.token, p_stage:"none"});
-       App.receiptCount=d.counts.tonya+d.counts.spencer; }catch(e){}
+       App.receiptCount=d.counts.tonya+d.counts.spencer+(d.counts.dupe||0); }catch(e){}
 }
 async function viewReceiptsAdmin(){
   setView(adminSwitch()+'<div id="rcSeg"></div><div id="rcBody">'+loading()+'</div>');
@@ -119,10 +119,13 @@ async function viewReceiptsAdmin(){
     if(stage==="spencer"||stage==="archive") lists=await rpc("receipt_lists",{p_token:App.token});
   }catch(e){ if(e.code!=="expired" && $("rcBody")) $("rcBody").innerHTML='<div class="notice err">'+esc(e.message)+'</div>'; return; }
   if(App.tab!=="admin" || App.adminView!=="receipts" || !$("rcSeg")) return;
-  App.receiptCount=d.counts.tonya+d.counts.spencer;
+  App.receiptCount=d.counts.tonya+d.counts.spencer+(d.counts.dupe||0);
   const c=d.counts;
-  $("rcSeg").innerHTML='<div class="seg rc-seg" role="tablist">'+[["tonya","Tonya",c.tonya],["spencer","Spencer",c.spencer],
-      ["export","Spreadsheet",c.export],["archive","Archive",0]].map(([k,l,n])=>
+  // Duplicates only shows while something is waiting there
+  const segs=[["tonya","Tonya",c.tonya],["spencer","Spencer",c.spencer]];
+  if(c.dupe || stage==="dupe") segs.push(["dupe","Duplicates",c.dupe]);
+  segs.push(["export","Spreadsheet",c.export],["archive","Archive",0]);
+  $("rcSeg").innerHTML='<div class="seg rc-seg" role="tablist">'+segs.map(([k,l,n])=>
       '<button role="tab" data-rv="'+k+'" aria-selected="'+(stage===k)+'">'+l+(n?' <span class="badge">'+n+'</span>':'')+'</button>').join("")+'</div>';
   $("rcSeg").querySelectorAll("[data-rv]").forEach(b=>{ b.onclick=()=>{ App.rcView=b.dataset.rv; viewReceiptsAdmin(); }; });
   const seg=document.querySelector('[data-av="receipts"]');
@@ -130,6 +133,7 @@ async function viewReceiptsAdmin(){
   if(stage==="tonya") return drawTonya(d.receipts);
   if(stage==="spencer") return drawSpencer(d.receipts,lists);
   if(stage==="export") return drawExport(d.receipts);
+  if(stage==="dupe") return drawDupes(d.receipts);
   return drawArchive(lists);
 }
 
@@ -217,8 +221,13 @@ async function drawSpencer(list,lists){
         job:l.querySelector(".rc-job").value, job_category:l.querySelector(".rc-jc").value, cost_type:l.querySelector(".rc-type").value}))});
     card.querySelector('[data-a="save"]').onclick=e=>withBusy(e.target,async()=>{ await rpc("receipt_save",gather()); toast("Saved"); });
     card.querySelector('[data-a="ok"]').onclick=e=>withBusy(e.target,async()=>{
-      await rpc("receipt_save",gather()); await rpc("receipt_approve",{p_token:App.token, p_id:id});
-      toast(rcpNo(r.number)+" approved"); viewReceiptsAdmin(); });
+      await rpc("receipt_save",gather());
+      const res=await rpc("receipt_approve",{p_token:App.token, p_id:id});
+      if(res.duplicate){
+        toast(rcpNo(r.number)+" has the same total and date as "+res.matches.map(rcpNo).join(", ")+". Sent to Duplicates to compare.");
+        App.rcView="dupe";
+      } else toast(rcpNo(r.number)+" approved");
+      viewReceiptsAdmin(); });
   });
 }
 function wireBulk(){
@@ -341,4 +350,37 @@ async function expenseCategoriesCard(host){
     if($("ecRet")) $("ecRet").onclick=()=>save(!c.retired);
   };
   draw(L);
+}
+
+/* ---------- Duplicates: same total and receipt date as another receipt ---------- */
+function rcDetails(r){
+  return '<div><b>'+rcpNo(r.number)+'</b> · '+esc(mdy(r.receipt_date))+' · <b>'+money2(r.total)+'</b></div>'+
+    r.lines.map(l=>'<div class="small">'+esc(l.item||"")+' · '+esc(l.expense_category||"")+(l.job?' · '+esc(l.job):'')+' · '+money2(l.cost)+'</div>').join("")+
+    '<div class="muted small">Uploaded by '+esc(r.uploaded_by)+' '+esc(tWhen(r.uploaded_at))+(r.approved_by?' · approved by '+esc(r.approved_by):'')+'</div>'+
+    (r.note?'<div class="muted small">Note: '+esc(r.note)+'</div>':'');
+}
+async function drawDupes(list){
+  const host=$("rcBody");
+  if(!list.length){ host.innerHTML='<p class="muted">No possible duplicates.</p>'; return; }
+  host.innerHTML=loading();
+  try{ await loadPhotoUrls(list.flatMap(r=>[r.photo_path].concat((r.matches||[]).map(m=>m.photo_path)))); }
+  catch(e){ host.innerHTML='<div class="notice err">'+esc(e.message)+'</div>'; return; }
+  host.innerHTML='<p class="muted small" style="margin:0 0 10px">These have the same total and receipt date as a receipt already approved. '+
+    'Compare the photos: keep both if they are different purchases, or delete the new one if it was sent twice.</p>'+
+    list.map(r=>'<div class="card rc-dupe" data-id="'+esc(r.id)+'"><div class="rc-cmp">'+
+      '<div class="rc-side"><div class="rc-tag">Just approved</div>'+photoTag(r.photo_path)+rcDetails(r)+'</div>'+
+      (r.matches||[]).map(m=>'<div class="rc-side"><div class="rc-tag other">Already approved'+(m.exported_at?' · in the workbook':'')+'</div>'+
+        photoTag(m.photo_path)+rcDetails(m)+'</div>').join("")+
+    '</div><div class="row" style="margin-top:10px"><button class="btn danger" data-a="del">Duplicate, delete '+rcpNo(r.number)+'</button>'+
+      '<span class="grow"></span><button class="btn primary" data-a="keep">Not a duplicate, keep both</button></div></div>').join("");
+  wirePhotos(host);
+  host.querySelectorAll(".rc-dupe").forEach(card=>{
+    const id=card.dataset.id, r=list.find(x=>x.id===id);
+    card.querySelector('[data-a="keep"]').onclick=e=>withBusy(e.target,async()=>{
+      await rpc("receipt_not_duplicate",{p_token:App.token, p_id:id}); toast(rcpNo(r.number)+" kept. It's in the spreadsheet rows."); viewReceiptsAdmin(); });
+    card.querySelector('[data-a="del"]').onclick=e=>{
+      if(!confirm("Delete "+rcpNo(r.number)+" and its photo for good? The receipt it matches stays.")) return;
+      withBusy(e.target,async()=>{ await photoCall({action:"delete", id}); toast(rcpNo(r.number)+" deleted"); viewReceiptsAdmin(); });
+    };
+  });
 }

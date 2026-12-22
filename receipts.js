@@ -193,7 +193,9 @@ async function drawSpencer(list,lists){
     '<div class="rc-lines">'+(r.lines.length?r.lines:[{}]).map(lineRow).join("")+'</div>'+
     '<div class="row"><button class="btn ghost sm rc-split">+ Split into another line</button><span class="grow"></span>'+
     '<b class="rc-total"></b></div>'+
-    '<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" data-a="save">Save</button>'+
+    '<div class="row" style="justify-content:flex-end;margin-top:8px">'+
+      (isOwner(App.me)?'<button class="btn danger sm" data-a="del">Delete</button><span class="grow"></span>':'')+
+      '<button class="btn sm" data-a="save">Save</button>'+
     '<button class="btn primary" data-a="ok">Approve</button></div></div></div>').join("");
   host.innerHTML=h;
   wirePhotos(host); wireBulk();
@@ -220,6 +222,8 @@ async function drawSpencer(list,lists){
         cost:l.querySelector(".rc-cost").value.replace(/[$,\s]/g,""), expense_category:l.querySelector(".rc-cat").value,
         job:l.querySelector(".rc-job").value, job_category:l.querySelector(".rc-jc").value, cost_type:l.querySelector(".rc-type").value}))});
     card.querySelector('[data-a="save"]').onclick=e=>withBusy(e.target,async()=>{ await rpc("receipt_save",gather()); toast("Saved"); });
+    const del=card.querySelector('[data-a="del"]');   // Owners only
+    if(del) del.onclick=()=>ownerDeleteReceipt(r,del);
     card.querySelector('[data-a="ok"]').onclick=e=>withBusy(e.target,async()=>{
       await rpc("receipt_save",gather());
       const res=await rpc("receipt_approve",{p_token:App.token, p_id:id});
@@ -298,16 +302,21 @@ function drawArchive(lists){
     const total=list.reduce((s,r)=>s+r.lines.filter(l=>!f.job||(f.job==="(No job)"?!l.job:l.job===f.job)).reduce((t,l)=>t+Number(l.cost||0),0),0);
     res.innerHTML='<p class="muted small" style="margin:4px 0 10px">'+list.length+' receipt'+(list.length===1?'':'s')+
       (f.job?' · '+esc(f.job)+' total '+money2(total):' · total '+money2(total))+(list.length>=300?' (showing the latest 300)':'')+'</p>'+
-      (list.length?list.map(r=>'<div class="card rc-card rc-arch">'+photoTag(r.photo_path,"rc-thumb")+
+      (list.length?list.map(r=>'<div class="card rc-card rc-arch" data-id="'+esc(r.id)+'">'+photoTag(r.photo_path,"rc-thumb")+
         '<div class="rc-info"><div class="row"><b>'+rcpNo(r.number)+'</b><span class="muted small">'+esc(mdy(r.receipt_date))+
           ' · report month '+esc(String(r.report_month||"").slice(0,7))+'</span><span class="grow"></span><b>'+money2(r.total)+'</b></div>'+
         r.lines.map(l=>'<div class="small">'+esc(l.item||"")+' · '+esc(l.expense_category||"")+(l.job?' · <b>'+esc(l.job)+'</b> ('+esc(l.job_category||"")+', '+esc(l.cost_type||"")+')':'')+
           ' · '+money2(l.cost)+'</div>').join("")+
         '<div class="muted small">Uploaded by '+esc(r.uploaded_by)+(r.approved_by?' · approved by '+esc(r.approved_by):'')+
           (r.exported_at?' · in the workbook':' · <b>not yet in the workbook</b>')+'</div>'+
-        (r.note?'<div class="muted small">Note: '+esc(r.note)+'</div>':'')+'</div></div>').join("")
+        (r.note?'<div class="muted small">Note: '+esc(r.note)+'</div>':'')+
+        (isOwner(App.me)?'<button class="btn ghost sm rc-del" data-a="del">Delete</button>':'')+'</div></div>').join("")
        :'<p class="muted">No receipts match.</p>');
     wirePhotos(res);
+    res.querySelectorAll(".rc-arch [data-a=\"del\"]").forEach(b=>{   // Owners only
+      const r=list.find(x=>x.id===b.closest(".rc-arch").dataset.id);
+      b.onclick=()=>ownerDeleteReceipt(r,b,run);
+    });
   };
   $("afGo").onclick=run;
   $("afClear").onclick=()=>{ App.rcFilter={job:"",from:"",to:""}; drawArchive(lists); };
@@ -383,4 +392,12 @@ async function drawDupes(list){
       withBusy(e.target,async()=>{ await photoCall({action:"delete", id}); toast(rcpNo(r.number)+" deleted"); viewReceiptsAdmin(); });
     };
   });
+}
+
+/* Owners only: delete a receipt from the Spencer step or the Archive, for good */
+function ownerDeleteReceipt(r,btn,after){
+  const warn=r.exported_at?"\n\nIt's already in the expense workbook: remove its row there too.":"";
+  if(!confirm("Delete "+rcpNo(r.number)+" and its photo for good?"+warn)) return;
+  withBusy(btn,async()=>{ await photoCall({action:"delete", id:r.id}); toast(rcpNo(r.number)+" deleted");
+    if(after) after(); else viewReceiptsAdmin(); });
 }
